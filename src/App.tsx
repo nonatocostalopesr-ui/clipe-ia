@@ -67,6 +67,17 @@ export default function App() {
   const [exported, setExported] = useState<{ url: string; name: string } | null>(null);
   const cancelRef = useRef({ cancel: false });
 
+  // botão "Instalar app" (Android/Chrome/Edge)
+  const [installEvt, setInstallEvt] = useState<(Event & { prompt: () => Promise<void> }) | null>(null);
+  useEffect(() => {
+    const h = (e: Event) => {
+      e.preventDefault();
+      setInstallEvt(e as Event & { prompt: () => Promise<void> });
+    };
+    window.addEventListener('beforeinstallprompt', h);
+    return () => window.removeEventListener('beforeinstallprompt', h);
+  }, []);
+
   // ---------- motor ----------
   useEffect(() => {
     const e = new Engine(canvasRef.current!);
@@ -292,6 +303,17 @@ export default function App() {
         </div>
         <div className="sub">Editor de clipes musicais verticais com IA</div>
         <div className="spacer" />
+        {installEvt && (
+          <button
+            className="primary"
+            onClick={async () => {
+              await installEvt.prompt();
+              setInstallEvt(null);
+            }}
+          >
+            📲 Instalar app
+          </button>
+        )}
         {audio && (
           <div className="chip">
             ♪ {audio.bpm} BPM • {fmt(audio.duration)}
