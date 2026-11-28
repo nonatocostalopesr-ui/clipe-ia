@@ -235,16 +235,31 @@ export function generatePromptLocal(description: string, ctx: PromptContext): st
   if (/sem texto/.test(d)) r.texts = [];
   if (/audio original|som do video|som original|barulho do motor|ronco/.test(d)) r.originalAudio = 0.35;
 
-  const quoted = description.match(/["“”']([^"“”']{2,60})["“”']/);
-  const title = quoted ? quoted[1] : '';
-  r.title = title || description.split(/[.,\n]/)[0].slice(0, 40) || 'Meu clipe';
-  if (title) r.texts = [{ text: title, start: 0.2, duration: 2.8, style: 'title' }];
+  // frases entre aspas são trechos da letra: viram legenda karaokê, na ordem, exatamente como escritas
+  const quotes = extractQuotes(description);
+  r.title = description.replace(/["“”«»][^"“”«»]*["“”«»]/g, '').split(/[.,\n]/)[0].trim().slice(0, 40) || 'Meu clipe';
+  r.texts = quotesToTexts(quotes);
 
   const lines = recipeToPrompt(r, description).split('\n');
   const info: string[] = [];
   if (ctx.bpm) info.push(`Música: ~${ctx.bpm} BPM, ${fmtSec(ctx.songDuration ?? 0)} no total.`);
   if (ctx.clips.length) info.push(`Vídeos: ${ctx.clips.map((c) => `${c.name} (${fmtSec(c.duration)})`).join(', ')}.`);
   return [...lines, ...(info.length ? ['', ...info] : [])].join('\n');
+}
+
+/** Extrai todos os textos entre aspas ("..." ou “...”), sem repetir. */
+export function extractQuotes(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/["“”«»]([^"“”«»]{1,120})["“”«»]/g)) {
+    const q = m[1].trim();
+    if (q && !out.includes(q)) out.push(q);
+  }
+  return out;
+}
+
+/** Cada frase entre aspas vira uma linha de letra (karaokê), distribuída ao longo da música. */
+export function quotesToTexts(quotes: string[]): TextOverlay[] {
+  return quotes.map((q) => ({ text: q, start: 0, duration: 0, style: 'lyric' as const, at: 'spread' as const }));
 }
 
 const fmtSec = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
@@ -271,7 +286,12 @@ export function recipeToPrompt(r: EditRecipe, description?: string): string {
   L.push(`ENQUADRAMENTO: ${FIT_LABEL[r.fit]}`);
   L.push(`ORDEM DOS VÍDEOS: ${ORDER_LABEL[r.clipOrder]}`);
   L.push(`ÁUDIO ORIGINAL: ${Math.round(r.originalAudio * 100)}%`);
-  for (const t of r.texts) L.push(`TEXTO: "${t.text}" aos ${t.start}s por ${t.duration}s (${t.style === 'title' ? 'título' : t.style === 'badge' ? 'selo' : 'legenda'})`);
+  for (const t of r.texts) {
+    if (t.style === 'lyric') L.push(t.at === 'time' ? `LETRA: "${t.text}" aos ${+t.start.toFixed(2)}s por ${+t.duration.toFixed(2)}s` : `LETRA: "${t.text}"`);
+    else if (t.at === 'end' || t.style === 'endcard') L.push(`TEXTO: "${t.text}" no final (encerramento)`);
+    else if (t.at === 'spread') L.push(`TEXTO: "${t.text}" ao longo do clipe (${t.style === 'badge' ? 'selo' : 'legenda'})`);
+    else L.push(`TEXTO: "${t.text}" aos ${t.start}s por ${t.duration}s (${t.style === 'title' ? 'título' : t.style === 'badge' ? 'selo' : 'legenda'})`);
+  }
   return L.join('\n');
 }
 
@@ -319,16 +339,26 @@ export function parsePromptLocal(prompt: string, base = defaultRecipe()): EditRe
     else if (key === 'enquadramento') r.fit = /desfoc|blur/.test(v) ? 'blur' : /borda|inteiro|contain/.test(v) ? 'contain' : 'cover';
     else if (key.startsWith('ordem')) r.clipOrder = /mix|altern/.test(v) ? 'mix' : /melhor|destaque|highlight/.test(v) ? 'highlights' : /aleat|random/.test(v) ? 'random' : 'sequential';
     else if (key.startsWith('audio original')) r.originalAudio = percent(v) ?? (/sem|nao|mudo/.test(v) ? 0 : 0.3);
-    else if (key === 'texto' || key === 'legenda') {
+    else if (key === 'letra') {
       const q = val.match(/["“”]([^"“”]+)["“”]/);
       const nums = [...v.matchAll(/(\d+[.,]?\d*)\s*s/g)].map((x) => num(x[1], 0));
-      if (q)
+      const text = q ? q[1] : val;
+      if (text.trim())
+        r.texts.push({ text: text.trim(), start: nums[0] ?? 0, duration: nums[1] ?? 0, style: 'lyric', at: nums.length >= 2 ? 'time' : 'spread' });
+    } else if (key === 'texto' || key === 'legenda') {
+      const q = val.match(/["“”]([^"“”]+)["“”]/);
+      const nums = [...v.matchAll(/(\d+[.,]?\d*)\s*s/g)].map((x) => num(x[1], 0));
+      if (q) {
+        const end = /final|encerramento|fim\b/.test(v);
+        const spread = !end && /ao longo|durante|todo o clipe/.test(v);
         r.texts.push({
           text: q[1],
           start: nums[0] ?? 0.2,
-          duration: nums[1] ?? 2.5,
-          style: /selo|badge/.test(v) ? 'badge' : /legenda|caption/.test(v) ? 'caption' : 'title',
+          duration: nums[1] ?? (spread ? 3.5 : 2.5),
+          style: end ? 'endcard' : /selo|badge/.test(v) ? 'badge' : /legenda|caption/.test(v) ? 'caption' : 'title',
+          at: end ? 'end' : spread ? 'spread' : 'time',
         } as TextOverlay);
+      }
     }
   }
 

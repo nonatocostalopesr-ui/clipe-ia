@@ -45,7 +45,9 @@ export async function generatePromptClaude(apiKey: string, description: string, 
     output_config: { effort: 'low' },
     system: `Você é um editor de vídeo profissional especialista em clipes musicais verticais (9:16) para Reels, TikTok e Shorts.
 O usuário descreve em português o clipe que quer. Escreva um PROMPT DE EDIÇÃO em português, exatamente no formato de linhas "CHAVE: valor" do modelo abaixo, ajustando cada valor à ideia do usuário e à música.
-Use só os nomes de efeitos, transições e filtros da lista. Pode adicionar várias linhas TEXTO quando fizer sentido (títulos curtos, legendas de impacto).
+Use só os nomes de efeitos, transições e filtros da lista.
+IMPORTANTE: toda frase que o usuário escreveu entre aspas é um trecho da LETRA da música. Coloque cada uma, na mesma ordem e exatamente como escrita (sem mudar nenhuma letra), numa linha própria: LETRA: "frase". Não invente outras linhas de letra.
+A duração padrão é a música inteira e o FINAL EXTRA é no mínimo 3s. Pode adicionar várias linhas TEXTO quando fizer sentido (títulos curtos, legendas de impacto).
 Depois das linhas, escreva uma seção "NOTAS DO EDITOR:" com 3 a 6 linhas curtas explicando o ritmo e onde entram os replays.
 
 Modelo:
@@ -85,7 +87,8 @@ const RecipeSchema = z.object({
       text: z.string(),
       start: z.number(),
       duration: z.number(),
-      style: z.enum(['title', 'caption', 'badge']),
+      style: z.enum(['title', 'caption', 'badge', 'endcard', 'lyric']),
+      at: z.enum(['time', 'spread', 'end']).describe("time = usa start/duration; spread = distribuído ao longo do clipe; end = tela final de encerramento"),
     }),
   ),
 });
@@ -101,7 +104,8 @@ export async function planWithClaude(apiKey: string, prompt: string, ctx: Prompt
     system: `Você converte prompts de edição de clipes musicais verticais em parâmetros para um motor de edição.
 Os cortes são sincronizados nas batidas da música. Interprete o prompt (pode estar em formato "CHAVE: valor" ou texto livre) e preencha todos os campos.
 Mapeie nomes em português: zoom na batida=zoom, tremida=shake, RGB=rgb, zoom lento=kenburns, strobo=strobe, preto e branco=bw, espelho=mirror, congelar quadro=freeze, desfoque=blur; corte seco=cut, dissolver=fade, chicote=whip, deslizar=slide, giro=spin; cinematográfico=cinema, vívido=vivid, frio=cold, quente=warm, noturno=night; fundo desfocado=blur, preencher=cover, bordas=contain; mixar=mix, sequência=sequential, aleatória=random, melhores momentos=highlights.
-Porcentagens viram frações de 0 a 1.`,
+Porcentagens viram frações de 0 a 1.
+TEXTOS: linhas "LETRA:" são a letra da música: copie cada uma exatamente, na ordem, com style=lyric e at=spread (ou at=time se tiver tempo). "no final (encerramento)" vira style=endcard, at=end; "ao longo do clipe" vira at=spread; outros textos com tempo viram at=time.`,
     messages: [{ role: 'user', content: `${contextText(ctx)}\n\nPrompt de edição:\n${prompt}` }],
   });
   if (msg.stop_reason === 'refusal') throw new Error('A IA recusou este pedido.');

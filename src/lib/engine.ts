@@ -130,7 +130,8 @@ export class Engine {
     this.timeline = t;
     this.resetAssign();
     this.applyVolumes();
-    this.seek(Math.min(this.t, t?.duration ?? 0));
+    // tocando (ex.: marcando a letra): não reposiciona a música, só re-sincroniza o vídeo
+    if (!this.playing) this.seek(Math.min(this.t, t?.duration ?? 0));
   }
 
   private resetAssign() {
@@ -627,7 +628,10 @@ export class Engine {
     const c = this.ctx;
     const { W, H } = this;
     const s = W / 540;
+    const card = tl.texts.filter((tx) => tx.style === 'endcard' && this.t >= tx.start && this.t <= tx.start + tx.duration);
+    if (card.length) this.drawEndCard(card.map((x) => x.text), this.t - card[0].start);
     for (const tx of tl.texts) {
+      if (tx.style === 'endcard') continue;
       const lt = this.t - tx.start;
       if (lt < 0 || lt > tx.duration) continue;
       const fadeOut = Math.min(1, (tx.duration - lt) / 0.25);
@@ -636,6 +640,11 @@ export class Engine {
       c.globalAlpha = Math.max(0, fadeOut);
       c.textAlign = 'center';
       c.textBaseline = 'middle';
+      if (tx.style === 'lyric') {
+        c.restore();
+        this.drawLyric(tx.text, lt, tx.duration, fadeOut);
+        continue;
+      }
       if (tx.style === 'title') {
         const size = 64 * s;
         c.font = `900 ${size}px system-ui, sans-serif`;
@@ -715,6 +724,92 @@ export class Engine {
     this.setSize(oldW, oldH);
     this.seek(oldT);
     return out;
+  }
+
+  /** Letra estilo karaokê: as palavras acendem conforme o tempo da linha. */
+  private drawLyric(text: string, lt: number, dur: number, alpha: number) {
+    const c = this.ctx;
+    const { W, H } = this;
+    const s = W / 540;
+    const size = 40 * s;
+    c.save();
+    c.globalAlpha = Math.max(0, Math.min(1, alpha, lt / 0.15));
+    c.font = `900 ${size}px system-ui, sans-serif`;
+    c.textBaseline = 'middle';
+    c.textAlign = 'left';
+    const lines = wrap(c, text, W * 0.84);
+    const words = text.split(/\s+/).filter(Boolean);
+    const sing = Math.max(0.5, dur * 0.8); // tempo para acender todas as palavras
+    const lit = (lt / sing) * words.length;
+    const bounce = 1 + 0.06 * this.beatPulse(this.t);
+    let wi = 0;
+    const lh = size * 1.2;
+    const baseY = H * 0.74 - ((lines.length - 1) * lh) / 2;
+    lines.forEach((ln, li) => {
+      const y = baseY + li * lh;
+      const lw = c.measureText(ln).width;
+      let x = W / 2 - lw / 2;
+      for (const w of ln.split(' ')) {
+        const ww = c.measureText(w).width;
+        const on = wi < lit;
+        const now = wi < lit && wi + 1 >= lit;
+        c.save();
+        c.translate(x + ww / 2, y);
+        const sc = now ? bounce * 1.08 : 1;
+        c.scale(sc, sc);
+        c.lineWidth = 9 * s;
+        c.lineJoin = 'round';
+        c.strokeStyle = '#000';
+        c.strokeText(w, -ww / 2, 0);
+        c.fillStyle = on ? '#ffd60a' : '#fff';
+        if (on) {
+          c.shadowColor = '#ff3d6e';
+          c.shadowBlur = 14 * s;
+        }
+        c.fillText(w, -ww / 2, 0);
+        c.restore();
+        x += ww + c.measureText(' ').width;
+        wi++;
+      }
+    });
+    c.restore();
+  }
+
+  /** Tela final com as informações comerciais (textos entre aspas). */
+  private drawEndCard(lines: string[], lt: number) {
+    const c = this.ctx;
+    const { W, H } = this;
+    const s = W / 540;
+    const a = easeOut(lt / 0.5);
+    c.save();
+    c.globalAlpha = a;
+    c.fillStyle = 'rgba(0,0,0,0.62)';
+    c.fillRect(0, 0, W, H);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    const blocks: { text: string; size: number; color: string }[] = [];
+    lines.forEach((ln, i) => {
+      const size = (i === 0 ? 54 : 36) * s;
+      c.font = `${i === 0 ? 900 : 800} ${size}px system-ui, sans-serif`;
+      wrap(c, i === 0 ? ln.toUpperCase() : ln, W * 0.84).forEach((w) => blocks.push({ text: w, size, color: i === 0 ? '#fff' : '#ffd60a' }));
+    });
+    const gap = 14 * s;
+    const total = blocks.reduce((t, b) => t + b.size * 1.15 + gap, 0);
+    let y = H / 2 - total / 2 + (1 - a) * 40 * s;
+    // faixa de destaque atrás do nome
+    c.fillStyle = '#ff3d6e';
+    c.fillRect(W * 0.08, y - 10 * s, W * 0.84 * a, 6 * s);
+    for (const b of blocks) {
+      c.font = `${b.color === '#fff' ? 900 : 800} ${b.size}px system-ui, sans-serif`;
+      const yy = y + (b.size * 1.15) / 2;
+      c.lineWidth = 8 * s;
+      c.strokeStyle = '#000';
+      c.strokeText(b.text, W / 2, yy);
+      c.fillStyle = b.color;
+      c.fillText(b.text, W / 2, yy);
+      y += b.size * 1.15 + gap;
+    }
+    c.restore();
   }
 
   // ---------- exportação ----------

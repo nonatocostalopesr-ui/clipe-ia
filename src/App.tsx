@@ -90,7 +90,10 @@ export default function App() {
         setTime(t);
       }
     };
-    e.onEnded = () => setPlaying(false);
+    e.onEnded = () => {
+      setPlaying(false);
+      setSyncIdx(-1);
+    };
     return () => e.destroy();
   }, []);
 
@@ -174,7 +177,8 @@ export default function App() {
       const tl = buildTimeline(r, audio, clips);
       setTimeline(tl);
       setSelected(-1);
-      setCover((c) => ({ ...c, title: c.title || r.title, time: Math.min(tl.duration / 3, Math.max(0.5, c.time)) }));
+      const extra = r.texts.find((t) => t.at === 'spread')?.text ?? '';
+      setCover((c) => ({ ...c, title: c.title || r.title, subtitle: c.subtitle || extra, time: Math.min(tl.duration / 3, Math.max(0.5, c.time)) }));
       engineRef.current?.pause();
       setPlaying(false);
       engineRef.current?.seek(0);
@@ -249,6 +253,32 @@ export default function App() {
     if (!segs.length) return;
     setTimeline(reflow({ ...timeline, segments: segs }));
     setSelected(Math.min(selected, segs.length - 1));
+  };
+
+  // ---------- letra: marcar o tempo de cada frase tocando um botão ----------
+  const [syncIdx, setSyncIdx] = useState(-1);
+  const lyricIdx = timeline ? timeline.texts.map((t, i) => (t.style === 'lyric' ? i : -1)).filter((i) => i >= 0) : [];
+  const startSync = async () => {
+    if (!timeline || !lyricIdx.length) return;
+    seek(0);
+    setSyncIdx(0);
+    await engineRef.current!.play();
+    setPlaying(true);
+  };
+  const markLyric = () => {
+    if (!timeline || syncIdx < 0) return;
+    const t = engineRef.current!.time;
+    const texts = timeline.texts.map((x) => ({ ...x }));
+    const cur = texts[lyricIdx[syncIdx]];
+    cur.start = +t.toFixed(2);
+    cur.at = 'time';
+    cur.duration = Math.max(2.5, 1.2 + cur.text.split(/\s+/).length * 0.55);
+    if (syncIdx > 0) {
+      const prev = texts[lyricIdx[syncIdx - 1]];
+      prev.duration = +Math.max(0.6, t - prev.start - 0.05).toFixed(2);
+    }
+    updateTl({ texts });
+    setSyncIdx(syncIdx + 1 < lyricIdx.length ? syncIdx + 1 : -1);
   };
 
   // ---------- textos ----------
@@ -398,7 +428,7 @@ export default function App() {
           </div>
           {!hasMedia && <small className="hint">Envie os vídeos (e a música) para montar.</small>}
           {recipe && (
-            <button className="link" onClick={() => setPrompt(recipeToPrompt(recipe, description))}>
+            <button className="link" onClick={() => setPrompt(recipeToPrompt({ ...recipe, texts: timeline?.texts ?? recipe.texts }, description))}>
               Atualizar o prompt com os ajustes atuais
             </button>
           )}
@@ -439,6 +469,14 @@ export default function App() {
               disabled={!timeline}
             />
           </div>
+          {syncIdx >= 0 && timeline && (
+            <button className="primary big sync-btn" onClick={markLyric}>
+              🎤 Toque quando começar: “{timeline.texts[lyricIdx[syncIdx]]?.text}”
+              <small>
+                frase {syncIdx + 1} de {lyricIdx.length}
+              </small>
+            </button>
+          )}
           {error && <div className="error">⚠ {error}</div>}
         </section>
 
@@ -544,6 +582,27 @@ export default function App() {
                 <input type="range" min={0} max={1} step={0.05} value={timeline.originalAudio} onChange={(e) => updateTl({ originalAudio: +e.target.value })} />
               </Field>
 
+              <h3>Letra (frases entre aspas)</h3>
+              {lyricIdx.length === 0 ? (
+                <p className="muted">Escreva trechos da letra entre aspas na descrição, ou adicione abaixo.</p>
+              ) : (
+                <>
+                  <p className="muted">
+                    {lyricIdx.length} frase(s). Elas são espalhadas pela música automaticamente; para acertar o tempo, toque em “Marcar tempo” e aperte o botão quando cada frase começar a ser cantada.
+                  </p>
+                  <button className="primary" onClick={startSync} disabled={syncIdx >= 0}>
+                    🎤 Marcar tempo da letra
+                  </button>
+                </>
+              )}
+              <button
+                onClick={() =>
+                  updateTl({ texts: [...timeline.texts, { text: 'Nova frase da letra', start: +time.toFixed(1), duration: 3, style: 'lyric', at: 'time' }] })
+                }
+              >
+                + Frase da letra no tempo atual
+              </button>
+
               <h3>Textos</h3>
               {timeline.texts.map((t, i) => (
                 <div className="text-row" key={i}>
@@ -553,6 +612,8 @@ export default function App() {
                       <option value="title">Título</option>
                       <option value="caption">Legenda</option>
                       <option value="badge">Selo</option>
+                      <option value="endcard">Encerramento</option>
+                      <option value="lyric">Letra (karaokê)</option>
                     </select>
                     <input type="number" step={0.1} value={t.start} onChange={(e) => setText(i, { start: +e.target.value })} title="Início (s)" />
                     <input type="number" step={0.1} value={t.duration} onChange={(e) => setText(i, { duration: +e.target.value })} title="Duração (s)" />

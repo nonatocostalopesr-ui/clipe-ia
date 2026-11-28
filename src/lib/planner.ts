@@ -247,13 +247,43 @@ export function buildTimeline(recipe: EditRecipe, audio: AudioAnalysis | null, c
     duration: duration + (segments.length ? tail : 0),
     musicStart,
     beats,
-    texts: recipe.texts.filter((t) => t.start < duration),
+    texts: resolveTexts(recipe.texts, duration + (segments.length ? tail : 0), tail, beats),
     filter: recipe.filter,
     fit: recipe.fit,
     beatEffects: recipe.beatEffects,
     intensity: recipe.intensity,
     originalAudio: recipe.originalAudio,
   };
+}
+
+/** Converte textos "ao longo do clipe" e "no final" em tempos concretos. */
+function resolveTexts(texts: EditRecipe['texts'], total: number, tail: number, beats: number[]) {
+  const spread = texts.filter((t) => t.at === 'spread' && t.style !== 'lyric');
+  let k = 0;
+  const endStart = Math.max(0, total - tail - 2.5);
+  // letra: linhas na ordem, espalhadas pela parte com música, começando sempre numa batida
+  const lyrics = texts.filter((t) => t.style === 'lyric' && t.at !== 'time');
+  const musicEnd = Math.max(2, total - tail);
+  const snap = (t: number) => beats.reduce((b, x) => (Math.abs(x - t) < Math.abs(b - t) ? x : b), t);
+  const lyricStart = new Map<EditRecipe['texts'][number], number>();
+  lyrics.forEach((t, i) => lyricStart.set(t, snap(0.5 + ((musicEnd - 1) * i) / lyrics.length)));
+  const gap = (musicEnd - 1) / Math.max(1, lyrics.length);
+  return texts
+    .map((t) => {
+      if (t.style === 'lyric' && t.at !== 'time') {
+        const words = t.text.split(/\s+/).length;
+        const dur = Math.min(gap * 0.92, Math.max(2.5, 1.2 + words * 0.55));
+        return { ...t, start: lyricStart.get(t) ?? 0, duration: dur };
+      }
+      if (t.at === 'end' || t.style === 'endcard') return { ...t, style: 'endcard' as const, start: endStart, duration: total - endStart };
+      if (t.at === 'spread') {
+        k++;
+        const span = Math.max(1, endStart - 3.5);
+        return { ...t, start: 3.5 + (span * (k - 0.5)) / spread.length, duration: Math.min(t.duration || 3.5, span / spread.length) };
+      }
+      return t;
+    })
+    .filter((t) => t.start < total);
 }
 
 /** Recalcula os inícios depois de editar durações manualmente. */

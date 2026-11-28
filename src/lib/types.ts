@@ -30,7 +30,9 @@ export interface TextOverlay {
   text: string;
   start: number; // segundos no clipe final
   duration: number;
-  style: 'title' | 'caption' | 'badge';
+  style: 'title' | 'caption' | 'badge' | 'endcard' | 'lyric';
+  /** 'time' = usa start/duration; 'spread' = distribuído ao longo do clipe; 'end' = tela final */
+  at?: 'time' | 'spread' | 'end';
 }
 
 /** Receita de edição: o que a IA (Claude ou local) gera a partir do prompt. */

@@ -667,3 +667,20 @@ h3 {
     display: none;
   }
 }
+
+.sync-btn {
+  flex-direction: column;
+  white-space: normal;
+  width: min(520px, 100%);
+  font-size: 16px;
+  animation: pulse 1s ease-in-out infinite;
+}
+.sync-btn small {
+  font-weight: 500;
+  opacity: 0.85;
+}
+@keyframes pulse {
+  50% {
+    transform: scale(1.02);
+  }
+}
