@@ -7,6 +7,8 @@ import { EFFECT_LABEL, FILTER_LABEL, generatePromptLocal, parsePromptLocal, reci
 import { defaultCover, renderCover, type CoverSettings, type CoverStyle } from './lib/cover';
 import { BEAT_EFFECTS, EFFECTS, FILTERS, TRANSITIONS, type AudioAnalysis, type ClipInfo, type EditRecipe, type FitMode, type Segment, type TextOverlay, type Timeline } from './lib/types';
 import { clipColor, TimelineView } from './components/TimelineView';
+import { MusicEditor } from './components/MusicEditor';
+import { decode, toWav } from './lib/audioEdit';
 
 const safeName = (s: string) =>
   s
@@ -128,9 +130,33 @@ export default function App() {
       const url = URL.createObjectURL(f);
       engineRef.current?.setMusic(url);
       setMusicName(f.name);
+      setEditedUrl(null);
       setAudio(await analyzeAudio(f));
+      setMusicBuf(await decode(f));
     });
   };
+
+  // ---------- editar a música (cortar sílaba) ----------
+  const [musicBuf, setMusicBuf] = useState<AudioBuffer | null>(null);
+  const [editedUrl, setEditedUrl] = useState<string | null>(null);
+  const [showMusicEdit, setShowMusicEdit] = useState(false);
+  const applyMusicCut = (buf: AudioBuffer) =>
+    run('Aplicando o corte na música…', async () => {
+      const blob = toWav(buf);
+      const url = URL.createObjectURL(blob);
+      engineRef.current?.pause();
+      setPlaying(false);
+      engineRef.current?.setMusic(url);
+      setMusicBuf(buf);
+      setEditedUrl(url);
+      const a = await analyzeAudio(blob);
+      setAudio(a);
+      if (recipe) {
+        // remonta mantendo os textos/letra que já estavam no clipe
+        const tl = buildTimeline(recipe, a, clips);
+        setTimeline({ ...tl, texts: timeline?.texts ?? tl.texts });
+      }
+    });
 
   const onVideos = (files: FileList | null) => {
     if (!files?.length) return;
@@ -362,6 +388,20 @@ export default function App() {
             <b>🎵 Música do Suno</b>
             <span>{musicName || 'MP3 / WAV — a batida guia os cortes'}</span>
           </label>
+          {musicBuf && (
+            <button className="link" onClick={() => setShowMusicEdit((v) => !v)}>
+              ✂ {showMusicEdit ? 'Fechar edição da música' : 'Editar música (cortar sílaba/trecho)'}
+            </button>
+          )}
+          {musicBuf && showMusicEdit && (
+            <MusicEditor
+              buffer={musicBuf}
+              cursor={(timeline?.musicStart ?? 0) + time}
+              onApply={applyMusicCut}
+              downloadUrl={editedUrl}
+              downloadName={`${safeName(musicName.replace(/\.[^.]+$/, ''))}_editada.wav`}
+            />
+          )}
           <label className="drop">
             <input type="file" accept="video/*" multiple onChange={(e) => onVideos(e.target.files)} />
             <b>🎬 Vídeos</b>
