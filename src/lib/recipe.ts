@@ -17,7 +17,8 @@ export function defaultRecipe(): EditRecipe {
   return {
     title: 'Meu clipe',
     style: 'ação',
-    duration: 30,
+    duration: 0,
+    tail: 3,
     musicStart: 0,
     cutEveryBeats: 2,
     dropCutEveryBeats: 1,
@@ -256,6 +257,7 @@ export function recipeToPrompt(r: EditRecipe, description?: string): string {
   L.push(`TÍTULO: ${r.title}`);
   L.push(`ESTILO: ${r.style}`);
   L.push(`DURAÇÃO: ${r.duration ? `${r.duration}s` : 'música inteira'}`);
+  L.push(`FINAL EXTRA: ${r.tail}s de vídeo depois que a música termina`);
   L.push(`INÍCIO DA MÚSICA: ${r.musicStart}s`);
   L.push(`CORTES: a cada ${r.cutEveryBeats} batida(s); no refrão/drop a cada ${r.dropCutEveryBeats} batida(s)`);
   L.push(`REPLAYS: ${r.replays} replay(s) dos melhores momentos em câmera lenta ${r.replaySpeed}x`);
@@ -288,6 +290,7 @@ export function parsePromptLocal(prompt: string, base = defaultRecipe()): EditRe
     if (key === 'titulo') r.title = val;
     else if (key === 'estilo') r.style = val;
     else if (key.startsWith('duracao')) r.duration = /inteira|toda|completa/.test(v) ? 0 : (parseSeconds(v) ?? num(v.match(/\d+[.,]?\d*/)?.[0], r.duration));
+    else if (key.startsWith('final extra') || key === 'final') r.tail = parseSeconds(v) ?? num(v.match(/\d+[.,]?\d*/)?.[0], r.tail);
     else if (key.startsWith('inicio')) r.musicStart = parseSeconds(v) ?? num(v.match(/\d+[.,]?\d*/)?.[0], 0);
     else if (key === 'cortes') {
       const all = [...v.matchAll(/a cada (\d+[.,]?\d*)/g)].map((x) => num(x[1], 2));
@@ -341,7 +344,8 @@ export function sanitizeRecipe(r: EditRecipe): EditRecipe {
   const clamp = (v: number, a: number, b: number, d: number) => (isFinite(v) ? Math.min(b, Math.max(a, v)) : d);
   return {
     ...r,
-    duration: clamp(r.duration, 0, 600, 30),
+    duration: clamp(r.duration, 0, 600, 0),
+    tail: clamp(r.tail ?? 3, 0, 20, 3),
     musicStart: clamp(r.musicStart, 0, 3600, 0),
     cutEveryBeats: clamp(r.cutEveryBeats, 0.5, 16, 2),
     dropCutEveryBeats: clamp(r.dropCutEveryBeats, 0.5, 16, 1),

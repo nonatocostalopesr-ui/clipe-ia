@@ -25,7 +25,9 @@ export function buildTimeline(recipe: EditRecipe, audio: AudioAnalysis | null, c
   const songDur = audio?.duration ?? (recipe.duration || totalFootage || 30);
   const musicStart = Math.min(recipe.musicStart, Math.max(0, songDur - 2));
   const end = recipe.duration ? Math.min(songDur, musicStart + recipe.duration) : songDur;
-  const duration = Math.max(1, end - musicStart);
+  const musicLen = Math.max(1, end - musicStart);
+  const tail = Math.max(0, recipe.tail ?? 3);
+  const duration = musicLen;
 
   let beats: number[];
   let energy: number[];
@@ -218,9 +220,31 @@ export function buildTimeline(recipe: EditRecipe, audio: AudioAnalysis | null, c
     });
   });
 
+  // final: vídeo continua depois que a música acaba (câmera lenta + escurece)
+  if (tail > 0.05 && segments.length) {
+    const last = segments[segments.length - 1];
+    const c = clips[last.clip];
+    let speed = 0.5;
+    let srcStart = last.srcStart + last.duration * last.speed;
+    if (c && srcStart + tail * speed > c.duration) {
+      srcStart = Math.max(0, c.duration - tail * speed - 0.02);
+      if (srcStart === 0) speed = Math.max(0.1, c.duration / tail);
+    }
+    segments.push({
+      id: `tail-${recipe.seed}`,
+      clip: last.clip,
+      srcStart,
+      speed: Math.round(speed * 1000) / 1000,
+      start: duration,
+      duration: tail,
+      effects: ['kenburns'],
+      transition: recipe.transitions.includes('fade') ? 'fade' : 'flash',
+    });
+  }
+
   return {
     segments,
-    duration,
+    duration: duration + (segments.length ? tail : 0),
     musicStart,
     beats,
     texts: recipe.texts.filter((t) => t.start < duration),

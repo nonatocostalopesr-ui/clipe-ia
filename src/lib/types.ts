@@ -37,7 +37,8 @@ export interface TextOverlay {
 export interface EditRecipe {
   title: string;
   style: string;
-  duration: number; // segundos do clipe final (0 = música inteira)
+  duration: number; // segundos de música usados (0 = música inteira)
+  tail: number; // segundos extras de vídeo depois que a música termina (final)
   musicStart: number; // onde começa a música (s)
   cutEveryBeats: number; // corte a cada N batidas (trechos normais)
   dropCutEveryBeats: number; // corte a cada N batidas nos trechos de alta energia (refrão / drop)

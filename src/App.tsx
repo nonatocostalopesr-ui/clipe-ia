@@ -33,7 +33,7 @@ const store = {
 };
 
 const EXAMPLE =
-  'Clipe de ação da minha entrega de moto perto da Fernão Dias, gravação da ida. Quero replays em câmera lenta nas ultrapassagens, cortes no ritmo da batida, zoom e tremida no drop, visual cinematográfico, título "ENTREGA NA FERNÃO DIAS". 30 segundos.';
+  'Clipe de ação da minha entrega de moto perto da Fernão Dias, gravação da ida. Quero replays em câmera lenta nas ultrapassagens, cortes no ritmo da batida, zoom e tremida no drop, visual cinematográfico, título "ENTREGA NA FERNÃO DIAS".';
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -459,6 +459,9 @@ export default function App() {
               <h3>Ritmo e montagem</h3>
               <Field label={`Duração: ${recipe.duration ? recipe.duration + 's' : 'música inteira'}`}>
                 <input type="range" min={0} max={Math.ceil(audio?.duration ?? 120)} step={1} value={recipe.duration} onChange={(e) => updateRecipe({ duration: +e.target.value })} />
+              </Field>
+              <Field label={`Final extra depois da música: ${recipe.tail}s`}>
+                <input type="range" min={0} max={10} step={0.5} value={recipe.tail} onChange={(e) => updateRecipe({ tail: +e.target.value })} />
               </Field>
               <Field label={`Início da música: ${recipe.musicStart}s`}>
                 <input type="range" min={0} max={Math.max(0, Math.floor((audio?.duration ?? 10) - 5))} step={0.5} value={recipe.musicStart} onChange={(e) => updateRecipe({ musicStart: +e.target.value })} />

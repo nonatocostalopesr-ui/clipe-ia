@@ -182,10 +182,11 @@ export class Engine {
     await this.audioCtx?.resume();
     if (this.t >= this.timeline.duration - 0.05) this.seek(0);
     this.playing = true;
-    if (this.hasMusic) {
+    this.clockBase = performance.now() / 1000 - this.t;
+    if (this.hasMusic && this.t < this.musicLen() - 0.05) {
       this.music.currentTime = this.timeline.musicStart + this.t;
       await this.music.play().catch(() => undefined);
-    } else this.clockBase = performance.now() / 1000 - this.t;
+    }
     const el = this.elFor(this.cur);
     if (el) {
       el.playbackRate = this.timeline.segments[this.cur].speed;
@@ -207,6 +208,13 @@ export class Engine {
     this.cur = -1;
     this.hasSnap = false;
     if (!this.playing) this.pools.flat().forEach((v) => v.pause());
+  }
+
+  /** quanto da música entra no clipe (o resto é o final extra) */
+  private musicLen() {
+    const tl = this.timeline!;
+    const last = tl.segments[tl.segments.length - 1];
+    return last?.id.startsWith('tail-') ? last.start : tl.duration;
   }
 
   private segAt(t: number) {
@@ -249,8 +257,14 @@ export class Engine {
       return;
     }
     if (this.playing) {
-      this.t = this.hasMusic ? this.music.currentTime - tl.musicStart : performance.now() / 1000 - this.clockBase;
-      if (this.t >= tl.duration || (this.hasMusic && this.music.ended)) {
+      // segue o relógio da música enquanto ela toca; depois (final extra) segue o relógio do sistema
+      const musicRunning = this.hasMusic && !this.music.paused && !this.music.ended;
+      if (musicRunning) {
+        this.t = this.music.currentTime - tl.musicStart;
+        this.clockBase = performance.now() / 1000 - this.t;
+      } else this.t = performance.now() / 1000 - this.clockBase;
+      if (this.hasMusic && !this.music.paused && this.music.currentTime >= tl.musicStart + this.musicLen()) this.music.pause();
+      if (this.t >= tl.duration) {
         this.t = tl.duration;
         this.pause();
         this.onEnded?.();
@@ -408,6 +422,12 @@ export class Engine {
       c.fillRect(0, 0, W, H);
     }
     if (tl.filter !== 'none') c.drawImage(this.getVignette(), 0, 0);
+    // escurece no fim do clipe
+    const left = tl.duration - this.t;
+    if (left < 1.5) {
+      c.fillStyle = `rgba(0,0,0,${Math.min(1, 1 - left / 1.5)})`;
+      c.fillRect(0, 0, W, H);
+    }
     if (this.hideOverlays) return;
     if (seg.replay) this.replayBadge(seg, lt);
     this.drawTexts();
