@@ -23,6 +23,8 @@ export function defaultRecipe(): EditRecipe {
     cutEveryBeats: 2,
     dropCutEveryBeats: 1,
     replays: 2,
+    longTakes: 3,
+    longTakeBeats: 16,
     replaySpeed: 0.4,
     slowmoChance: 0.15,
     slowmoSpeed: 0.5,
@@ -213,6 +215,11 @@ export function generatePromptLocal(description: string, ctx: PromptContext): st
     r.style = 'ação / adrenalina';
   }
 
+  // planos longos sem corte: ~1 a cada 25 s de música (a pilotagem precisa respirar)
+  if (ctx.songDuration) r.longTakes = Math.max(3, Math.round(ctx.songDuration / 25));
+  if (chill && !energetic) r.longTakeBeats = 24;
+  if (/sem corte|plano longo|planos longos|na integra|integra|pilotagem/.test(d)) r.longTakes += 2;
+
   if (delivery) {
     r.replays = 3;
     r.replaySpeed = 0.35;
@@ -275,6 +282,7 @@ export function recipeToPrompt(r: EditRecipe, description?: string): string {
   L.push(`FINAL EXTRA: ${r.tail}s de vídeo depois que a música termina`);
   L.push(`INÍCIO DA MÚSICA: ${r.musicStart}s`);
   L.push(`CORTES: a cada ${r.cutEveryBeats} batida(s); no refrão/drop a cada ${r.dropCutEveryBeats} batida(s)`);
+  L.push(`PLANOS LONGOS: ${r.longTakes} trecho(s) de ${r.longTakeBeats} batidas sem corte mostrando a pilotagem (com efeitos na batida)`);
   L.push(`REPLAYS: ${r.replays} replay(s) dos melhores momentos em câmera lenta ${r.replaySpeed}x`);
   L.push(`CÂMERA LENTA: ${Math.round(r.slowmoChance * 100)}% dos trechos a ${r.slowmoSpeed}x`);
   L.push(`ACELERADO: ${Math.round(r.fastChance * 100)}% dos trechos a ${r.fastSpeed}x`);
@@ -317,6 +325,10 @@ export function parsePromptLocal(prompt: string, base = defaultRecipe()): EditRe
       if (all[0]) r.cutEveryBeats = all[0];
       if (all[1]) r.dropCutEveryBeats = all[1];
       else if (all[0]) r.dropCutEveryBeats = Math.max(0.5, all[0] / 2);
+    } else if (key.startsWith('planos longos') || key.startsWith('plano longo')) {
+      r.longTakes = /nenhum|sem plano|^0/.test(v) ? 0 : parseInt(v.match(/\d+/)?.[0] ?? '3');
+      const b = v.match(/(\d+)\s*batida/);
+      if (b) r.longTakeBeats = parseInt(b[1]);
     } else if (key.startsWith('replay')) {
       r.replays = /nenhum|sem|nao/.test(v) ? 0 : parseInt(v.match(/\d+/)?.[0] ?? '2');
       r.replaySpeed = speedIn(v) ?? r.replaySpeed;
@@ -380,6 +392,8 @@ export function sanitizeRecipe(r: EditRecipe): EditRecipe {
     cutEveryBeats: clamp(r.cutEveryBeats, 0.5, 16, 2),
     dropCutEveryBeats: clamp(r.dropCutEveryBeats, 0.5, 16, 1),
     replays: Math.round(clamp(r.replays, 0, 10, 2)),
+    longTakes: Math.round(clamp(r.longTakes ?? 3, 0, 20, 3)),
+    longTakeBeats: Math.round(clamp(r.longTakeBeats ?? 16, 4, 64, 16)),
     replaySpeed: clamp(r.replaySpeed, 0.2, 1, 0.4),
     slowmoChance: clamp(r.slowmoChance, 0, 1, 0.15),
     slowmoSpeed: clamp(r.slowmoSpeed, 0.2, 1, 0.5),

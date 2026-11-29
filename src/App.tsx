@@ -562,6 +562,18 @@ export default function App() {
                   ))}
                 </select>
               </Field>
+              <Field label={`Planos longos sem corte: ${recipe.longTakes} de ${recipe.longTakeBeats} batidas (~${audio ? Math.round((recipe.longTakeBeats * 60) / audio.bpm) : '?'}s)`}>
+                <div className="row">
+                  <input type="range" min={0} max={12} value={recipe.longTakes} onChange={(e) => updateRecipe({ longTakes: +e.target.value })} />
+                  <select value={recipe.longTakeBeats} onChange={(e) => updateRecipe({ longTakeBeats: +e.target.value })}>
+                    {[8, 12, 16, 24, 32].map((v) => (
+                      <option key={v} value={v}>
+                        {v} batidas
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </Field>
               <Field label={`Replays: ${recipe.replays} a ${recipe.replaySpeed}x`}>
                 <div className="row">
                   <input type="range" min={0} max={8} value={recipe.replays} onChange={(e) => updateRecipe({ replays: +e.target.value })} />

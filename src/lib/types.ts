@@ -45,6 +45,8 @@ export interface EditRecipe {
   cutEveryBeats: number; // corte a cada N batidas (trechos normais)
   dropCutEveryBeats: number; // corte a cada N batidas nos trechos de alta energia (refrão / drop)
   replays: number; // quantos replays inserir
+  longTakes: number; // quantos planos longos sem corte
+  longTakeBeats: number; // duração de cada plano longo, em batidas
   replaySpeed: number; // velocidade do replay (0.25 a 1)
   slowmoChance: number; // 0..1 chance de um trecho ficar em câmera lenta
   slowmoSpeed: number;
@@ -73,6 +75,7 @@ export interface Segment {
   effects: EffectName[];
   transition: TransitionName; // transição de entrada
   replay?: boolean;
+  long?: boolean; // plano longo sem corte (mostra a pilotagem na íntegra)
 }
 
 export interface Timeline {

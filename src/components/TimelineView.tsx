@@ -70,6 +70,7 @@ export function TimelineView({ timeline, audio, clips, time, selected, zoom, onS
               }}
             >
               <div className="seg-tag" style={{ background: clipColor(s.clip) }}>
+                {s.long ? '🎥 ' : ''}
                 {s.replay ? '⟲' : s.speed < 1 ? '🐢' : s.speed > 1 ? '⚡' : ''}
                 {s.speed !== 1 ? `${s.speed}x` : ''}
               </div>
