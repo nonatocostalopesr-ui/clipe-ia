@@ -39,6 +39,8 @@ export class Engine {
 
   private t = 0;
   private clockBase = 0; // para tocar sem música
+  private musicPass = 0; // quantas vezes a música já deu a volta (vídeo maior que a música)
+  private musicGain: GainNode | null = null;
   private pools: HTMLVideoElement[][] = [];
   private assign: number[] = []; // índice no pool de cada segmento
   private prepared = new WeakMap<HTMLVideoElement, number>();
@@ -153,8 +155,10 @@ export class Engine {
     this.audioCtx = ac;
     this.dest = ac.createMediaStreamDestination();
     const src = ac.createMediaElementSource(this.music);
-    src.connect(ac.destination);
-    src.connect(this.dest);
+    this.musicGain = ac.createGain();
+    src.connect(this.musicGain);
+    this.musicGain.connect(ac.destination);
+    this.musicGain.connect(this.dest);
     this.connected.add(this.music);
     this.pools.flat().forEach((v) => this.connectVideo(v));
     this.applyVolumes();
@@ -185,7 +189,7 @@ export class Engine {
     this.playing = true;
     this.clockBase = performance.now() / 1000 - this.t;
     if (this.hasMusic && this.t < this.musicLen() - 0.05) {
-      this.music.currentTime = this.timeline.musicStart + this.t;
+      this.syncMusicPos();
       await this.music.play().catch(() => undefined);
     }
     const el = this.elFor(this.cur);
@@ -204,7 +208,7 @@ export class Engine {
   seek(t: number) {
     const tl = this.timeline;
     this.t = Math.max(0, Math.min(t, tl?.duration ?? 0));
-    if (tl && this.hasMusic) this.music.currentTime = tl.musicStart + this.t;
+    if (tl && this.hasMusic) this.syncMusicPos();
     this.clockBase = performance.now() / 1000 - this.t;
     this.cur = -1;
     this.hasSnap = false;
@@ -214,8 +218,24 @@ export class Engine {
   /** quanto da música entra no clipe (o resto é o final extra) */
   private musicLen() {
     const tl = this.timeline!;
+    if (tl.musicEnd !== undefined) return tl.musicEnd;
     const last = tl.segments[tl.segments.length - 1];
     return last?.id.startsWith('tail-') ? last.start : tl.duration;
+  }
+
+  /** tamanho de uma volta da música (quando o vídeo é maior que ela, a música recomeça) */
+  private loopLen() {
+    const tl = this.timeline!;
+    return tl.musicLoop && tl.musicLoop > 1 ? tl.musicLoop : Infinity;
+  }
+
+  /** posiciona a música no ponto certo do clipe (considerando as voltas) */
+  private syncMusicPos() {
+    const tl = this.timeline!;
+    const L = this.loopLen();
+    this.musicPass = Number.isFinite(L) ? Math.floor(this.t / L) : 0;
+    const off = this.musicPass * (Number.isFinite(L) ? L : 0);
+    this.music.currentTime = tl.musicStart + Math.max(0, this.t - off);
   }
 
   private segAt(t: number) {
@@ -260,11 +280,25 @@ export class Engine {
     if (this.playing) {
       // segue o relógio da música enquanto ela toca; depois (final extra) segue o relógio do sistema
       const musicRunning = this.hasMusic && !this.music.paused && !this.music.ended;
+      const L = this.loopLen();
+      const off = Number.isFinite(L) ? this.musicPass * L : 0;
       if (musicRunning) {
-        this.t = this.music.currentTime - tl.musicStart;
+        this.t = off + this.music.currentTime - tl.musicStart;
         this.clockBase = performance.now() / 1000 - this.t;
       } else this.t = performance.now() / 1000 - this.clockBase;
-      if (this.hasMusic && !this.music.paused && this.music.currentTime >= tl.musicStart + this.musicLen()) this.music.pause();
+      const mEnd = this.musicLen();
+      if (this.hasMusic && Number.isFinite(L) && this.t < mEnd - 0.1 && (this.music.ended || this.music.currentTime >= tl.musicStart + L - 0.02)) {
+        // a música acabou mas o vídeo continua: começa outra volta
+        this.musicPass++;
+        this.music.currentTime = tl.musicStart;
+        if (this.music.paused) void this.music.play().catch(() => undefined);
+      }
+      if (this.hasMusic && !this.music.paused && this.t >= mEnd) this.music.pause();
+      if (this.musicGain) {
+        // some a música suavemente quando ela é cortada no meio
+        const fade = tl.musicFade ? Math.max(0, Math.min(1, (mEnd - this.t) / 2.5)) : 1;
+        this.musicGain.gain.value = fade;
+      }
       if (this.t >= tl.duration) {
         this.t = tl.duration;
         this.pause();

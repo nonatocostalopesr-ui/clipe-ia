@@ -711,3 +711,25 @@ h3 {
   flex: 1;
   padding: 6px 4px;
 }
+
+/* ---------- cortar trechos do vídeo ---------- */
+.cut-btn { font-size: 12px; padding: 4px 8px; white-space: nowrap; }
+.trim-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.75); z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.trim { background: #15161c; border: 1px solid #2a2c36; border-radius: 12px; padding: 14px; width: min(720px, 100%); max-height: calc(100vh - 32px); overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.trim-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trim-video { width: 100%; max-height: 42vh; background: #000; border-radius: 8px; }
+.trim-bar { position: relative; height: 34px; background: #23252f; border-radius: 6px; cursor: pointer; overflow: hidden; touch-action: none; }
+.trim-dash { position: absolute; top: 0; bottom: 50%; background: rgba(255,153,0,.75); }
+.trim-cut { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(255,60,60,.9) 0 6px, rgba(160,20,20,.9) 6px 12px); }
+.trim-sel { position: absolute; top: 0; bottom: 0; background: rgba(80,160,255,.45); }
+.trim-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: #5af; }
+.trim-head-line { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #fff; box-shadow: 0 0 4px #000; }
+.trim-legend { display: flex; gap: 14px; font-size: 12px; flex-wrap: wrap; }
+.trim-legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
+.trim-legend .sw.cut { background: #e33; }
+.trim-legend .sw.dash { background: #f90; }
+.trim .row.wrap { flex-wrap: wrap; gap: 6px; }
+.trim-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.trim-list li { display: flex; align-items: center; gap: 6px; background: #1d1f27; border-radius: 6px; padding: 6px 8px; font-size: 13px; }
+.trim-list li > span:first-child { flex: 1; }
+.small { font-size: 12px; margin: 0; }

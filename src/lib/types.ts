@@ -84,6 +84,12 @@ export interface Timeline {
   segments: Segment[];
   duration: number;
   musicStart: number;
+  /** momento do clipe em que a música para (o resto é final extra) */
+  musicEnd?: number;
+  /** tamanho de uma volta da música: se o vídeo for maior, a música recomeça */
+  musicLoop?: number;
+  /** some a música no fim (quando ela é cortada no meio) */
+  musicFade?: boolean;
   beats: number[]; // batidas relativas ao clipe final
   texts: TextOverlay[];
   filter: FilterName;
@@ -111,4 +117,6 @@ export interface ClipInfo {
   motion: number[]; // pontuação de movimento por amostra
   view: number[]; // 0..1 por amostra: 1 = mostra a pista; 0 = câmera virada pro painel / parada
   motionStep: number; // segundos entre amostras
+  /** trechos removidos pelo usuário (segundos no vídeo de origem) */
+  cuts?: [number, number][];
 }

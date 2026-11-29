@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Engine } from './lib/engine';
 import { analyzeAudio } from './lib/audio';
 import { analyzeVideo } from './lib/video';
-import { buildTimeline, reflow } from './lib/planner';
+import { buildTimeline, keptRuns, reflow } from './lib/planner';
+import ClipTrimmer from './components/ClipTrimmer';
 import { EFFECT_LABEL, FILTER_LABEL, generatePromptLocal, parsePromptLocal, recipeToPrompt, TRANSITION_LABEL } from './lib/recipe';
 import { defaultCover, renderCover, type CoverSettings, type CoverStyle } from './lib/cover';
 import { BEAT_EFFECTS, EFFECTS, FILTERS, TRANSITIONS, type AudioAnalysis, type ClipInfo, type EditRecipe, type FitMode, type Segment, type TextOverlay, type Timeline } from './lib/types';
@@ -172,7 +173,21 @@ export default function App() {
     });
   };
 
+  const [trimIdx, setTrimIdx] = useState(-1);
+  const setClipCuts = (i: number, cuts: [number, number][]) => {
+    const next = clips.map((c, k) => (k === i ? { ...c, cuts } : c));
+    setClips(next);
+    if (recipe) {
+      // remonta com os cortes novos, mantendo a letra/textos já ajustados
+      const tl = buildTimeline(recipe, audio, next);
+      setTimeline({ ...tl, texts: timeline?.texts ?? tl.texts });
+      engineRef.current?.pause();
+      setPlaying(false);
+    }
+  };
+
   const removeClip = (i: number) => {
+    setTrimIdx(-1);
     setClips((c) => c.filter((_, k) => k !== i));
     setTimeline(null);
   };
@@ -417,8 +432,12 @@ export default function App() {
                     <span>
                       {fmt(c.duration)} • {c.width}×{c.height}
                       {c.view?.length ? ` • pista visível ${Math.round((c.view.filter((v) => v >= 0.5).length / c.view.length) * 100)}%` : ''}
+                      {c.cuts?.length ? ` • ✂ ${c.cuts.length} corte(s), −${fmt(c.cuts.reduce((s, [a, b]) => s + b - a, 0))}` : ''}
                     </span>
                   </div>
+                  <button className="cut-btn" onClick={() => setTrimIdx(i)} title="Cortar trechos deste vídeo">
+                    ✂ Cortar
+                  </button>
                   <button className="x" onClick={() => removeClip(i)} title="Remover">
                     ×
                   </button>
@@ -576,10 +595,10 @@ export default function App() {
                 </div>
               </Field>
               <label className="check">
-                <input type="checkbox" checked={!!recipe.noCuts} onChange={(e) => updateRecipe({ noCuts: e.target.checked })} /> Sem cortes: o vídeo corre direto e só corta nos replays
+                <input type="checkbox" checked={!!recipe.noCuts} onChange={(e) => updateRecipe({ noCuts: e.target.checked })} /> Sem cortes: o vídeo inteiro roda na íntegra (menos o que você cortou) e só corta nos replays
               </label>
               <label className="check">
-                <input type="checkbox" checked={recipe.avoidDash !== false} onChange={(e) => updateRecipe({ avoidDash: e.target.checked })} /> Pular trechos com a câmera virada pro painel
+                <input type="checkbox" checked={recipe.avoidDash !== false} onChange={(e) => updateRecipe({ avoidDash: e.target.checked })} /> Pular sozinho os trechos de painel (só no modo com cortes; no modo sem cortes use ✂ Cortar)
               </label>
               <Field label={`Replays: ${recipe.replays} a ${recipe.replaySpeed}x`}>
                 <div className="row">
@@ -856,6 +875,11 @@ export default function App() {
             <span className="muted">
               {timeline.segments.length} trechos • {timeline.segments.filter((s) => s.replay).length} replays • {timeline.beats.length} batidas
               {(() => {
+                if (recipe?.noCuts) {
+                  const kept = clips.reduce((t, c, i) => t + keptRuns(c, i, false).reduce((s, r) => s + r.b - r.a, 0), 0);
+                  const loops = timeline.musicLoop ? ' • a música recomeça para acompanhar o vídeo' : '';
+                  return ` • ✅ todo o vídeo (${fmt(kept)}) roda na íntegra pelo menos uma vez${loops}`;
+                }
                 const good = clips.reduce((t, c) => t + c.duration * (c.view?.length ? c.view.filter((v) => v >= 0.5).length / c.view.length : 1), 0);
                 return good < timeline.duration * 0.95 ? ` • ⚠ só ${fmt(good)} de vídeo aproveitável para ${fmt(timeline.duration)} de clipe: algumas cenas vão repetir` : ` • usa ${fmt(Math.min(good, timeline.duration))} de ${fmt(good)} de vídeo aproveitável, em ordem`;
               })()}
@@ -885,6 +909,9 @@ export default function App() {
           <div className="tl-empty">A montagem aparece aqui: trechos de vídeo, textos, forma de onda e batidas da música.</div>
         )}
       </footer>
+      {trimIdx >= 0 && clips[trimIdx] && (
+        <ClipTrimmer clip={clips[trimIdx]} color={clipColor(trimIdx)} onChange={(c) => setClipCuts(trimIdx, c)} onClose={() => setTrimIdx(-1)} />
+      )}
     </div>
   );
 }

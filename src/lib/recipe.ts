@@ -285,7 +285,7 @@ export function recipeToPrompt(r: EditRecipe, description?: string): string {
   L.push(`DURAÇÃO: ${r.duration ? `${r.duration}s` : 'música inteira'}`);
   L.push(`FINAL EXTRA: ${r.tail}s de vídeo depois que a música termina`);
   L.push(`INÍCIO DA MÚSICA: ${r.musicStart}s`);
-  if (r.noCuts) L.push('CORTES: sem cortes, o vídeo corre direto e só corta nos replays');
+  if (r.noCuts) L.push('CORTES: sem cortes, o vídeo inteiro roda na íntegra e só corta nos replays');
   else L.push(`CORTES: a cada ${r.cutEveryBeats} batida(s); no refrão/drop a cada ${r.dropCutEveryBeats} batida(s)`);
   L.push(`PLANOS LONGOS: ${r.longTakes} trecho(s) de ${r.longTakeBeats} batidas sem corte mostrando a pilotagem (com efeitos na batida)`);
   L.push(`REPLAYS: ${r.replays} replay(s) dos melhores momentos em câmera lenta ${r.replaySpeed}x`);

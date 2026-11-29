@@ -59,6 +59,11 @@ export function buildTimeline(recipe: EditRecipe, audio: AudioAnalysis | null, c
     return beats[i] + (pos - i) * (beats[i + 1] - beats[i]);
   };
 
+  // ---- modo na íntegra: todo o vídeo (menos o que o usuário cortou) roda uma vez sem cortes ----
+  if (recipe.noCuts && clips.some((c) => c.duration > 0.3)) {
+    return buildIntegral(recipe, clips, { musicStart, musicLen, tail, beats, period, rand });
+  }
+
   // ---- planos longos: janelas reservadas, começando no início de um compasso ----
   const L = Math.max(4, recipe.longTakeBeats || 16);
   const longStarts: number[] = [];
@@ -106,28 +111,8 @@ export function buildTimeline(recipe: EditRecipe, audio: AudioAnalysis | null, c
     slots.push({ start: s, duration: cuts[i + 1] - s, energy: energy[bi] ?? 0.5, replay: false, long: longTimes.has(s) });
   }
 
-  // ---- modo sem cortes: o vídeo corre direto; só corta para os replays (no início de um compasso) ----
-  if (recipe.noCuts && clips.length) {
-    slots = [];
-    const R = Math.max(0, recipe.replays);
-    let prev = 0;
-    let lastP = 0;
-    for (let k = 1; k <= R; k++) {
-      const p = Math.round((k * beats.length) / (R + 1) / 4) * 4;
-      if (p < 4 || p <= lastP + 4 || p + 4 >= beats.length) continue;
-      const t0 = beats[p];
-      const t1 = Math.max(t0 + 1.6, beats[p + 4]);
-      if (t1 >= duration - 0.5 || t0 - prev < 1) continue;
-      slots.push({ start: prev, duration: t0 - prev, energy: 0.5, replay: false });
-      slots.push({ start: t0, duration: t1 - t0, energy: 1, replay: true });
-      prev = t1;
-      lastP = p + 4;
-    }
-    slots.push({ start: prev, duration: duration - prev, energy: 0.5, replay: false });
-  }
-
   // ---- posições dos replays (espalhados, preferindo trechos fortes) ----
-  if (!recipe.noCuts && recipe.replays > 0 && slots.length > 4 && clips.length) {
+  if (recipe.replays > 0 && slots.length > 4 && clips.length) {
     const n = Math.min(recipe.replays, Math.floor(slots.length / 4));
     const chosen: number[] = [];
     for (let k = 0; k < n; k++) {
@@ -168,26 +153,7 @@ export function buildTimeline(recipe: EditRecipe, audio: AudioAnalysis | null, c
   };
 
   // ---- trechos aproveitáveis (pista visível) de cada vídeo, em ordem ----
-  type Run = { clip: number; a: number; b: number };
-  const runsOf = (ci: number): Run[] => {
-    const c = clips[ci];
-    const out: Run[] = [];
-    if (avoid && c.view?.length) {
-      let a = -1;
-      c.view.forEach((v, k) => {
-        const good = v >= 0.5;
-        // margem de meia amostra para não encostar no trecho de painel
-        if (good && a < 0) a = k === 0 ? 0 : (k + 0.5) * c.motionStep;
-        if (!good && a >= 0) {
-          out.push({ clip: ci, a, b: (k - 0.5) * c.motionStep });
-          a = -1;
-        }
-      });
-      if (a >= 0) out.push({ clip: ci, a, b: c.duration });
-    }
-    const real = out.filter((r) => r.b - r.a >= 0.4);
-    return real.length ? real : [{ clip: ci, a: 0, b: c.duration }];
-  };
+  const runsOf = (ci: number) => keptRuns(clips[ci], ci, avoid);
   const runsByClip = usable.map((u) => runsOf(u.i));
   const allRuns = runsByClip.flat();
   const total = (rs: Run[]) => rs.reduce((t, r) => t + r.b - r.a, 0);
@@ -264,48 +230,7 @@ export function buildTimeline(recipe: EditRecipe, audio: AudioAnalysis | null, c
     return best;
   };
 
-  let playIdx = 0;
   slots.forEach((slot, i) => {
-    if (recipe.noCuts && !slot.replay && usable.length) {
-      // trecho corrido: segue o vídeo em velocidade normal a partir do ponto proporcional;
-      // só "pula" se cair num trecho de painel (aí emenda no próximo trecho com pista)
-      const rs = recipe.clipOrder === 'mix' && usable.length > 1 ? runsByClip[playIdx % usable.length] : allRuns;
-      playIdx++;
-      const loc = locate(rs, slot.start / Math.max(0.01, duration), 0.5);
-      let ri = Math.max(0, rs.findIndex((r) => r.clip === loc.clip && loc.start >= r.a - 0.01 && loc.start <= r.b));
-      let pos = loc.start;
-      let t = slot.start;
-      let remaining = slot.duration;
-      let first = true;
-      let guard = 0;
-      while (remaining > 0.04 && guard++ < 200) {
-        const r = rs[ri];
-        const avail = r.b - pos;
-        if (avail < 0.3) {
-          ri = (ri + 1) % rs.length;
-          pos = rs[ri].a;
-          continue;
-        }
-        const take = Math.min(remaining, avail);
-        segments.push({
-          id: `s${i}-${guard}-${recipe.seed}`,
-          clip: r.clip,
-          srcStart: pos,
-          speed: 1,
-          start: t,
-          duration: take,
-          effects: [],
-          transition: first && i > 0 ? (recipe.transitions.includes('flash') ? 'flash' : 'cut') : 'cut',
-          long: true,
-        });
-        used.push([r.clip, pos, pos + take]);
-        t += take;
-        remaining -= take;
-        pos += take;
-        first = false;
-      }
-      return;
-    }
     const nextIsReplay = slots[i + 1]?.replay;
     let speed = 1;
     const effects: EffectName[] = [];
@@ -402,6 +327,202 @@ export function buildTimeline(recipe: EditRecipe, audio: AudioAnalysis | null, c
     musicStart,
     beats,
     texts: resolveTexts(recipe.texts, duration + (segments.length ? tail : 0), tail, beats),
+    filter: recipe.filter,
+    fit: recipe.fit,
+    beatEffects: recipe.beatEffects,
+    intensity: recipe.intensity,
+    originalAudio: recipe.originalAudio,
+  };
+}
+
+type Run = { clip: number; a: number; b: number };
+
+/** tira de [a,b] os trechos removidos pelo usuário */
+function subtractCuts(runs: Run[], cuts: [number, number][] | undefined): Run[] {
+  if (!cuts?.length) return runs;
+  let out = runs;
+  for (const [x, y] of cuts) {
+    const next: Run[] = [];
+    for (const r of out) {
+      if (y <= r.a || x >= r.b) next.push(r);
+      else {
+        if (x > r.a) next.push({ ...r, b: x });
+        if (y < r.b) next.push({ ...r, a: y });
+      }
+    }
+    out = next;
+  }
+  return out.filter((r) => r.b - r.a >= 0.3);
+}
+
+/**
+ * Trechos aproveitáveis de um vídeo, em ordem: sem os cortes manuais e
+ * (se avoid) sem os momentos em que a câmera está virada pro painel.
+ */
+export function keptRuns(c: ClipInfo, ci: number, avoid: boolean): Run[] {
+  let out: Run[] = [];
+  if (avoid && c.view?.length) {
+    let a = -1;
+    c.view.forEach((v, k) => {
+      const good = v >= 0.5;
+      // margem de meia amostra para não encostar no trecho de painel
+      if (good && a < 0) a = k === 0 ? 0 : (k + 0.5) * c.motionStep;
+      if (!good && a >= 0) {
+        out.push({ clip: ci, a, b: (k - 0.5) * c.motionStep });
+        a = -1;
+      }
+    });
+    if (a >= 0) out.push({ clip: ci, a, b: c.duration });
+    out = out.filter((r) => r.b - r.a >= 0.4);
+  }
+  if (!out.length) out = [{ clip: ci, a: 0, b: c.duration }];
+  const kept = subtractCuts(out, c.cuts);
+  return kept.length || c.cuts?.length ? kept : out;
+}
+
+/**
+ * Montagem na íntegra: todo o vídeo que sobrou (depois dos cortes manuais) roda em ordem,
+ * em velocidade normal, sem cortes, uma vez inteira. Só corta para os replays: o replay repete
+ * em câmera lenta o momento que acabou de passar e depois o vídeo continua exatamente de onde
+ * parou, então nada é pulado. Se o vídeo for maior que a música, a música recomeça; se for
+ * menor, o vídeo dá outra volta até a música acabar.
+ */
+function buildIntegral(
+  recipe: EditRecipe,
+  clips: ClipInfo[],
+  m: { musicStart: number; musicLen: number; tail: number; beats: number[]; period: number; rand: () => number },
+): Timeline {
+  const { musicStart, musicLen, tail, period } = m;
+  const usable = clips.map((c, i) => ({ c, i })).filter((x) => x.c.duration > 0.3);
+  const byClip = usable.map((u) => keptRuns(u.c, u.i, false));
+  let runs: Run[];
+  if (recipe.clipOrder === 'mix' && byClip.length > 1) {
+    // alterna os vídeos, trecho a trecho, sem quebrar nenhum trecho
+    runs = [];
+    const idx = byClip.map(() => 0);
+    let left = byClip.reduce((s, r) => s + r.length, 0);
+    for (let k = 0; left > 0; k++) {
+      const ci = k % byClip.length;
+      if (idx[ci] < byClip[ci].length) {
+        runs.push(byClip[ci][idx[ci]++]);
+        left--;
+      }
+    }
+  } else runs = byClip.flat();
+  if (!runs.length) runs = usable.map((u) => ({ clip: u.i, a: 0, b: u.c.duration }));
+  const footage = runs.reduce((s, r) => s + r.b - r.a, 0);
+
+  const beatsLen = Math.max(1.6, 4 * period); // replay = 1 compasso (4 batidas)
+  const R = Math.max(0, Math.round(recipe.replays));
+  const speedR = Math.max(0.2, Math.min(1, recipe.replaySpeed || 0.5));
+  // tamanho final: o vídeo inteiro + replays, e pelo menos a música + final extra
+  const total = Math.max(footage + R * beatsLen, musicLen + tail);
+  let musicEnd = Math.max(1, total - tail);
+  // se passar só um pouquinho da música, não recomeça ela: o vídeo termina com um final extra maior
+  if (musicEnd > musicLen && musicEnd - musicLen < 6) musicEnd = musicLen;
+  const loops = Math.max(1, Math.ceil(musicEnd / musicLen - 1e-6));
+
+  // batidas repetidas a cada volta da música
+  const beats: number[] = [];
+  for (let l = 0; l < loops; l++) for (const b of m.beats) if (b < musicLen) beats.push(b + l * musicLen);
+  const snapBar = (t: number) => {
+    let best = t;
+    let bd = Infinity;
+    for (let i = 0; i < beats.length; i += 4) {
+      const d = Math.abs(beats[i] - t);
+      if (d < bd) {
+        bd = d;
+        best = beats[i];
+      }
+    }
+    return best;
+  };
+  const replayAt: number[] = [];
+  for (let k = 1; k <= R; k++) {
+    const t = snapBar((k * musicEnd) / (R + 1));
+    if (t > 3 && t + beatsLen < musicEnd - 1 && replayAt.every((x) => Math.abs(x - t) > beatsLen + 2)) replayAt.push(t);
+  }
+
+  const segments: Segment[] = [];
+  let ri = 0;
+  let pos = runs[0].a;
+  let t = 0;
+  let pass = 0;
+  let nextReplay = 0;
+  let resumeFlash = false;
+  let lastPiece: { clip: number; a: number; b: number } | null = null;
+  const flashOr = (alt: TransitionName): TransitionName => (recipe.transitions.includes('flash') ? 'flash' : alt);
+  let guard = 0;
+  while (t < total - 0.04 && guard++ < 5000) {
+    const r = runs[ri];
+    if (pos >= r.b - 0.05) {
+      ri++;
+      if (ri >= runs.length) {
+        ri = 0;
+        pass++;
+      }
+      pos = runs[ri].a;
+      continue;
+    }
+    const until = nextReplay < replayAt.length ? replayAt[nextReplay] : total;
+    if (until - t < 0.05 && nextReplay < replayAt.length) {
+      // replay: repete em câmera lenta o que acabou de passar
+      const src = lastPiece ?? { clip: r.clip, a: r.a, b: pos };
+      const len = beatsLen;
+      const srcLen = len * speedR;
+      const s0 = Math.max(src.a, src.b - srcLen);
+      const sp = Math.max(0.1, Math.min(1, (src.b - s0) / len));
+      segments.push({
+        id: `rp${nextReplay}-${recipe.seed}`,
+        clip: src.clip,
+        srcStart: s0,
+        speed: Math.round(sp * 1000) / 1000,
+        start: t,
+        duration: len,
+        effects: recipe.intensity > 0.6 && recipe.effects.includes('rgb') ? ['kenburns', 'rgb'] : ['kenburns'],
+        transition: flashOr('fade'),
+        replay: true,
+      });
+      t += len;
+      nextReplay++;
+      resumeFlash = true;
+      continue;
+    }
+    const take = Math.min(r.b - pos, until - t, total - t);
+    if (take < 0.04) {
+      t = until;
+      continue;
+    }
+    const prev = segments[segments.length - 1];
+    const contiguous = prev && !prev.replay && prev.clip === r.clip && Math.abs(prev.srcStart + prev.duration - pos) < 0.02;
+    if (contiguous) prev.duration += take;
+    else
+      segments.push({
+        id: `p${segments.length}-${pass}-${recipe.seed}`,
+        clip: r.clip,
+        srcStart: pos,
+        speed: 1,
+        start: t,
+        duration: take,
+        effects: [],
+        transition: segments.length === 0 ? 'cut' : resumeFlash ? flashOr('cut') : 'cut',
+        long: true,
+      });
+    lastPiece = { clip: r.clip, a: contiguous ? prev.srcStart : pos, b: pos + take };
+    resumeFlash = false;
+    pos += take;
+    t += take;
+  }
+
+  return {
+    segments,
+    duration: total,
+    musicStart,
+    musicEnd,
+    musicLoop: loops > 1 ? musicLen : undefined,
+    musicFade: loops > 1 || musicEnd < musicLen - 0.5,
+    beats: beats.filter((b) => b < total),
+    texts: resolveTexts(recipe.texts, total, total - musicEnd, beats),
     filter: recipe.filter,
     fit: recipe.fit,
     beatEffects: recipe.beatEffects,
