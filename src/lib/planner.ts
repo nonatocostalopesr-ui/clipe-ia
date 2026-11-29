@@ -1,5 +1,5 @@
 import type { AudioAnalysis, ClipInfo, EditRecipe, EffectName, Segment, Timeline, TransitionName } from './types';
-import { motionBetween } from './video';
+import { motionBetween, viewBetween } from './video';
 
 function rng(seed: number) {
   let a = seed >>> 0 || 1;
@@ -136,78 +136,111 @@ export function buildTimeline(recipe: EditRecipe, audio: AudioAnalysis | null, c
   // ---- escolha do conteúdo ----
   const segments: Segment[] = [];
   const usable = clips.map((c, i) => ({ c, i })).filter((x) => x.c.duration > 0.3);
-  const cursor = clips.map(() => 0);
   const used: [number, number, number][] = []; // clip, a, b
-  let seqClip = 0;
+  const overlaps = (ci: number, a: number, b: number) => used.some(([c, x, y]) => c === ci && a < y - 0.05 && b > x + 0.05);
+  const avoid = recipe.avoidDash !== false;
 
-  const overlaps = (ci: number, a: number, b: number) => used.some(([c, x, y]) => c === ci && a < y && b > x);
-
-  // escolhe a janela com mais movimento, evitando repetir o mesmo vídeo em sequência (mixa os vídeos)
-  const bestWindow = (len: number): { clip: number; start: number } => {
-    const lastClip = segments.length ? segments[segments.length - 1].clip : -1;
-    let best = { clip: usable[0].i, start: 0 };
-    let bestScore = -Infinity;
-    for (const { c, i } of usable) {
-      const l = Math.min(len, c.duration);
-      const step = Math.max(0.25, c.motionStep);
-      for (let s = 0; s + l <= c.duration; s += step) {
-        const score =
-          motionBetween(c, s, s + l) - (overlaps(i, s, s + l) ? 2 : 0) - (usable.length > 1 && i === lastClip ? 0.45 : 0) + rand() * 0.15;
-        if (score > bestScore) {
-          bestScore = score;
-          best = { clip: i, start: s };
-        }
-      }
-    }
-    return best;
+  // penaliza trechos em que a câmera está virada pro painel (não dá pra ver a pista)
+  const dashPenalty = (c: ClipInfo, s: number, l: number) => {
+    if (!avoid) return 0;
+    const v = viewBetween(c, s, s + l);
+    return (1 - v.mean) * 3 + (v.min < 0.35 ? 2 : 0);
   };
 
-  // janela com movimento alto e constante (pilotagem contínua), sem repetir trechos já usados
-  const sustainedWindow = (len: number): { clip: number; start: number } => {
-    let best = { clip: usable[0]?.i ?? 0, start: 0 };
-    let bestScore = -Infinity;
-    for (const { c, i } of usable) {
-      const l = Math.min(len, c.duration);
-      const step = Math.max(0.5, c.motionStep);
-      for (let s = 0; s + l <= c.duration + 0.01; s += step) {
-        const i0 = Math.floor(s / c.motionStep);
-        const i1 = Math.max(i0 + 1, Math.ceil((s + l) / c.motionStep));
-        const m = c.motion.slice(i0, i1);
-        const mean = m.reduce((a, b) => a + b, 0) / m.length;
-        const sd = Math.sqrt(m.reduce((a, b) => a + (b - mean) ** 2, 0) / m.length);
-        const score = mean - 0.6 * sd - (overlaps(i, s, s + l) ? 3 : 0) + (l < len ? -1 : 0) + rand() * 0.05;
-        if (score > bestScore) {
-          bestScore = score;
-          best = { clip: i, start: s };
-        }
-      }
-    }
-    return best;
-  };
-
-  const take = (slotIndex: number, len: number, highlight: boolean): { clip: number; start: number } => {
-    if (!usable.length) return { clip: 0, start: 0 };
-    if (highlight || recipe.clipOrder === 'highlights') return bestWindow(len);
-    let ci: number;
-    if (recipe.clipOrder === 'random') {
-      ci = choice(usable).i;
-      const c = clips[ci];
-      return { clip: ci, start: rand() * Math.max(0, c.duration - len) };
-    }
-    if (recipe.clipOrder === 'mix') ci = usable[slotIndex % usable.length].i;
-    else {
-      ci = usable[seqClip % usable.length].i;
-      if (cursor[ci] + len > clips[ci].duration) {
-        cursor[ci] = 0;
-        seqClip++;
-        ci = usable[seqClip % usable.length].i;
-      }
-    }
+  // ---- trechos aproveitáveis (pista visível) de cada vídeo, em ordem ----
+  type Run = { clip: number; a: number; b: number };
+  const runsOf = (ci: number): Run[] => {
     const c = clips[ci];
-    if (cursor[ci] + len > c.duration) cursor[ci] = rand() * Math.max(0, Math.min(c.duration - len, c.duration * 0.3));
-    const start = cursor[ci];
-    cursor[ci] += len;
-    return { clip: ci, start };
+    const out: Run[] = [];
+    if (avoid && c.view?.length) {
+      let a = -1;
+      c.view.forEach((v, k) => {
+        const good = v >= 0.5;
+        if (good && a < 0) a = k * c.motionStep;
+        if (!good && a >= 0) {
+          out.push({ clip: ci, a, b: k * c.motionStep });
+          a = -1;
+        }
+      });
+      if (a >= 0) out.push({ clip: ci, a, b: c.duration });
+    }
+    const real = out.filter((r) => r.b - r.a >= 0.4);
+    return real.length ? real : [{ clip: ci, a: 0, b: c.duration }];
+  };
+  const runsByClip = usable.map((u) => runsOf(u.i));
+  const allRuns = runsByClip.flat();
+  const total = (rs: Run[]) => rs.reduce((t, r) => t + r.b - r.a, 0);
+
+  /** posição proporcional (0..1) -> ponto real do vídeo, dentro de um trecho aproveitável */
+  const locate = (rs: Run[], frac: number, len: number) => {
+    let g = Math.max(0, Math.min(0.9999, frac)) * total(rs);
+    for (let k = 0; k < rs.length; k++) {
+      const r = rs[k];
+      const L = r.b - r.a;
+      if (g <= L || k === rs.length - 1) {
+        let start = r.a + Math.min(g, L);
+        if (start + len > r.b) {
+          // não cabe até o fim deste trecho: encosta no fim dele ou usa o próximo trecho que caiba
+          if (L >= len) start = r.b - len;
+          else {
+            const nx = rs.slice(k + 1).find((x) => x.b - x.a >= len) ?? rs.find((x) => x.b - x.a >= len);
+            start = nx ? nx.a : r.a;
+            return { clip: nx ? nx.clip : r.clip, start: Math.max(0, start) };
+          }
+        }
+        return { clip: r.clip, start: Math.max(0, start) };
+      }
+      g -= L;
+    }
+    return { clip: rs[0].clip, start: rs[0].a };
+  };
+
+  /**
+   * Escolhe o trecho de cada corte percorrendo o vídeo inteiro em ordem (sem repetir cenas):
+   * o momento do clipe final vira a mesma proporção do vídeo. Planos longos e destaques
+   * procuram o melhor ponto só na vizinhança, para continuar em ordem.
+   */
+  const pick = (slotIndex: number, slotStart: number, len: number, mode: 'normal' | 'highlight' | 'sustained') => {
+    if (!usable.length) return { clip: 0, start: 0 };
+    const rs = recipe.clipOrder === 'mix' && usable.length > 1 ? runsByClip[slotIndex % usable.length] : allRuns;
+    const T = total(rs);
+    const frac = recipe.clipOrder === 'random' ? rand() : (slotStart + 0.01) / Math.max(0.01, duration);
+    const searchWide = mode !== 'normal' || recipe.clipOrder === 'highlights';
+    // vizinhança pequena: o suficiente para achar um bom ponto sem sair da ordem do vídeo
+    const spare = Math.max(0, T - duration); // sobra de vídeo além do tempo da música
+    const neigh = searchWide ? Math.min(Math.max(len * 0.8, 3) + spare / Math.max(1, slots.length) * 4, T * 0.15) / Math.max(0.01, T) : 0;
+    let best = locate(rs, frac, len);
+    let bestScore = -Infinity;
+    const N = searchWide ? 24 : 1;
+    for (let k = 0; k < N; k++) {
+      const f = N === 1 ? frac : frac - neigh / 2 + (neigh * k) / (N - 1);
+      const cand = locate(rs, f, len);
+      const c = clips[cand.clip];
+      let score = 0;
+      if (mode === 'sustained') {
+        const i0 = Math.floor(cand.start / c.motionStep);
+        const i1 = Math.max(i0 + 1, Math.ceil((cand.start + len) / c.motionStep));
+        const m = c.motion.slice(i0, i1);
+        const mean = m.reduce((a, b) => a + b, 0) / Math.max(1, m.length);
+        const sd = Math.sqrt(m.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, m.length));
+        score = mean - 0.6 * sd;
+      } else if (searchWide) score = motionBetween(c, cand.start, cand.start + len);
+      score += -dashPenalty(c, cand.start, len) - (overlaps(cand.clip, cand.start, cand.start + len) ? 3 : 0) - Math.abs(f - frac) * 0.5;
+      if (score > bestScore) {
+        bestScore = score;
+        best = cand;
+      }
+    }
+    // ainda sobrepõe um trecho já usado? anda um pouco pra frente
+    // (perto do fim do vídeo, tenta para trás)
+    const step = (len + 0.2) / Math.max(0.01, total(rs));
+    for (let n = 1; n <= 40 && overlaps(best.clip, best.start, best.start + len); n++) {
+      const k = Math.ceil(n / 2) * (n % 2 ? 1 : -1);
+      const nf = frac + step * k;
+      if (nf < 0 || nf > 0.9999) continue;
+      best = locate(rs, nf, len);
+    }
+    return best;
   };
 
   slots.forEach((slot, i) => {
@@ -221,7 +254,7 @@ export function buildTimeline(recipe: EditRecipe, audio: AudioAnalysis | null, c
     if (slot.long) {
       // plano longo: a pilotagem na íntegra (sem corte), no trecho de ação mais constante.
       // efeitos continuam valendo (na batida), só não corta.
-      const t = sustainedWindow(slot.duration);
+      const t = pick(i, slot.start, slot.duration, 'sustained');
       clip = t.clip;
       srcStart = t.start;
       const pool = recipe.effects.filter((e) => !['freeze', 'strobe', 'mirror', 'bw', 'kenburns'].includes(e));
@@ -244,7 +277,7 @@ export function buildTimeline(recipe: EditRecipe, audio: AudioAnalysis | null, c
       else if (r < recipe.slowmoChance + recipe.fastChance && slot.energy > 0.4) speed = recipe.fastSpeed;
       if (nextIsReplay) speed = 1;
       const want = slot.duration * speed;
-      const t = take(i, want, !!nextIsReplay);
+      const t = pick(i, slot.start, want, nextIsReplay ? 'highlight' : 'normal');
       clip = t.clip;
       srcStart = t.start;
       if (rand() < recipe.effectChance && recipe.effects.length) {

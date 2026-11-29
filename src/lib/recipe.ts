@@ -25,6 +25,7 @@ export function defaultRecipe(): EditRecipe {
     replays: 2,
     longTakes: 3,
     longTakeBeats: 16,
+    avoidDash: true,
     replaySpeed: 0.4,
     slowmoChance: 0.15,
     slowmoSpeed: 0.5,
@@ -37,7 +38,7 @@ export function defaultRecipe(): EditRecipe {
     transitions: ['cut', 'flash', 'zoom', 'whip', 'glitch'],
     filter: 'cinema',
     fit: 'blur',
-    clipOrder: 'mix',
+    clipOrder: 'sequential',
     originalAudio: 0,
     texts: [],
     seed: 1,
@@ -83,7 +84,7 @@ export const FILTER_LABEL: Record<FilterName, string> = {
 const FIT_LABEL: Record<FitMode, string> = { blur: 'fundo desfocado', cover: 'preencher (cortar)', contain: 'inteiro com bordas' };
 const ORDER_LABEL: Record<ClipOrder, string> = {
   mix: 'mixar (alternar vídeos)',
-  sequential: 'em sequência',
+  sequential: 'em ordem, percorrendo o vídeo todo',
   random: 'aleatória',
   highlights: 'melhores momentos',
 };
@@ -223,7 +224,7 @@ export function generatePromptLocal(description: string, ctx: PromptContext): st
   if (delivery) {
     r.replays = 3;
     r.replaySpeed = 0.35;
-    r.clipOrder = 'highlights';
+    r.clipOrder = 'sequential';
     r.fit = 'blur';
   }
 
@@ -394,6 +395,7 @@ export function sanitizeRecipe(r: EditRecipe): EditRecipe {
     replays: Math.round(clamp(r.replays, 0, 10, 2)),
     longTakes: Math.round(clamp(r.longTakes ?? 3, 0, 20, 3)),
     longTakeBeats: Math.round(clamp(r.longTakeBeats ?? 16, 4, 64, 16)),
+    avoidDash: r.avoidDash ?? true,
     replaySpeed: clamp(r.replaySpeed, 0.2, 1, 0.4),
     slowmoChance: clamp(r.slowmoChance, 0, 1, 0.15),
     slowmoSpeed: clamp(r.slowmoSpeed, 0.2, 1, 0.5),

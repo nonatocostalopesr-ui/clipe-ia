@@ -62,7 +62,8 @@ export function TimelineView({ timeline, audio, clips, time, selected, zoom, onS
                 borderColor: clipColor(s.clip),
                 backgroundImage: clips[s.clip]?.thumb ? `url(${clips[s.clip].thumb})` : undefined,
               }}
-              title={`${clips[s.clip]?.name ?? ''} • ${s.speed}x${s.replay ? ' • REPLAY' : ''}`}
+              title={`${clips[s.clip]?.name ?? ''} • ${Math.floor(s.srcStart / 60)}:${String(Math.floor(s.srcStart % 60)).padStart(2, '0')} do vídeo • ${s.speed}x${s.replay ? ' • REPLAY' : ''}${s.long ? ' • plano longo' : ''}`}
+              data-src={`${s.clip}:${s.srcStart.toFixed(2)}:${(s.srcStart + s.duration * s.speed).toFixed(2)}:${s.replay ? 1 : 0}`}
               onMouseDown={(e) => {
                 e.stopPropagation();
                 onSelect(i);

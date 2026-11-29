@@ -416,6 +416,7 @@ export default function App() {
                     <b>{c.name}</b>
                     <span>
                       {fmt(c.duration)} • {c.width}×{c.height}
+                      {c.view?.length ? ` • pista visível ${Math.round((c.view.filter((v) => v >= 0.5).length / c.view.length) * 100)}%` : ''}
                     </span>
                   </div>
                   <button className="x" onClick={() => removeClip(i)} title="Remover">
@@ -574,6 +575,9 @@ export default function App() {
                   </select>
                 </div>
               </Field>
+              <label className="check">
+                <input type="checkbox" checked={recipe.avoidDash !== false} onChange={(e) => updateRecipe({ avoidDash: e.target.checked })} /> Pular trechos com a câmera virada pro painel
+              </label>
               <Field label={`Replays: ${recipe.replays} a ${recipe.replaySpeed}x`}>
                 <div className="row">
                   <input type="range" min={0} max={8} value={recipe.replays} onChange={(e) => updateRecipe({ replays: +e.target.value })} />
@@ -594,9 +598,9 @@ export default function App() {
               </Field>
               <Field label="Ordem dos vídeos">
                 <select value={recipe.clipOrder} onChange={(e) => updateRecipe({ clipOrder: e.target.value as EditRecipe['clipOrder'] })}>
-                  <option value="mix">Mixar (alternar vídeos)</option>
-                  <option value="sequential">Em sequência</option>
-                  <option value="highlights">Melhores momentos</option>
+                  <option value="mix">Mixar (alterna os vídeos, cada um percorrido inteiro)</option>
+                  <option value="sequential">Em ordem, percorrendo o vídeo todo</option>
+                  <option value="highlights">Melhores momentos (em ordem)</option>
                   <option value="random">Aleatória</option>
                 </select>
               </Field>
@@ -848,6 +852,10 @@ export default function App() {
           {timeline && (
             <span className="muted">
               {timeline.segments.length} trechos • {timeline.segments.filter((s) => s.replay).length} replays • {timeline.beats.length} batidas
+              {(() => {
+                const good = clips.reduce((t, c) => t + c.duration * (c.view?.length ? c.view.filter((v) => v >= 0.5).length / c.view.length : 1), 0);
+                return good < timeline.duration * 0.95 ? ` • ⚠ só ${fmt(good)} de vídeo aproveitável para ${fmt(timeline.duration)} de clipe: algumas cenas vão repetir` : ` • usa ${fmt(Math.min(good, timeline.duration))} de ${fmt(good)} de vídeo aproveitável, em ordem`;
+              })()}
             </span>
           )}
           <div className="spacer" />

@@ -47,6 +47,7 @@ export interface EditRecipe {
   replays: number; // quantos replays inserir
   longTakes: number; // quantos planos longos sem corte
   longTakeBeats: number; // duração de cada plano longo, em batidas
+  avoidDash: boolean; // pular trechos com a câmera virada pro painel (sem ver a pista)
   replaySpeed: number; // velocidade do replay (0.25 a 1)
   slowmoChance: number; // 0..1 chance de um trecho ficar em câmera lenta
   slowmoSpeed: number;
@@ -107,5 +108,6 @@ export interface ClipInfo {
   height: number;
   thumb: string;
   motion: number[]; // pontuação de movimento por amostra
+  view: number[]; // 0..1 por amostra: 1 = mostra a pista; 0 = câmera virada pro painel / parada
   motionStep: number; // segundos entre amostras
 }

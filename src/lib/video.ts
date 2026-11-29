@@ -51,6 +51,7 @@ export async function analyzeVideo(file: File, onProgress?: (p: number) => void)
   const samples = Math.min(200, Math.max(2, Math.floor(duration / 0.5)));
   const step = duration / samples;
   const motion: number[] = [];
+  const staticFrac: number[] = [];
   let prev: Uint8ClampedArray | null = null;
   let thumb = '';
 
@@ -61,13 +62,19 @@ export async function analyzeVideo(file: File, onProgress?: (p: number) => void)
     ctx.drawImage(v, 0, 0, W, H);
     const data = ctx.getImageData(0, 0, W, H).data;
     let diff = 0;
+    let still = 0;
     if (prev) {
       for (let p = 0; p < data.length; p += 4) {
-        diff += Math.abs(data[p] - prev[p]) + Math.abs(data[p + 1] - prev[p + 1]) + Math.abs(data[p + 2] - prev[p + 2]);
+        const d = Math.abs(data[p] - prev[p]) + Math.abs(data[p + 1] - prev[p + 1]) + Math.abs(data[p + 2] - prev[p + 2]);
+        diff += d;
+        // pixel que quase não muda: painel da moto preso na câmera (ou moto parada)
+        if (d < 36) still++;
       }
       diff /= W * H * 3 * 255;
+      still /= W * H;
     }
     motion.push(diff);
+    staticFrac.push(prev ? still : -1);
     prev = new Uint8ClampedArray(data);
     if (i === Math.floor(samples / 3)) {
       const tc = document.createElement('canvas');
@@ -80,6 +87,13 @@ export async function analyzeVideo(file: File, onProgress?: (p: number) => void)
     onProgress?.((i + 1) / samples);
   }
   if (motion.length > 1) motion[0] = motion[1];
+  if (staticFrac.length > 1) staticFrac[0] = staticFrac[1];
+  // pista visível = pouca área parada. Painel ocupando a tela (ou moto parada) = muita área parada.
+  const raw = staticFrac.map((f) => 1 - Math.min(1, Math.max(0, (f - 0.4) / 0.3)));
+  const view = raw.map((_, i) => {
+    const w = raw.slice(Math.max(0, i - 1), i + 2).sort((a, b) => a - b);
+    return w[Math.floor(w.length / 2)];
+  });
   const max = Math.max(...motion, 1e-6);
 
   v.removeAttribute('src');
@@ -93,8 +107,23 @@ export async function analyzeVideo(file: File, onProgress?: (p: number) => void)
     height,
     thumb,
     motion: motion.map((m) => m / max),
+    view,
     motionStep: step,
   };
+}
+
+/** Quanto do trecho mostra a pista (0..1). Média e pior valor. */
+export function viewBetween(clip: ClipInfo, a: number, b: number) {
+  if (!clip.view?.length) return { mean: 1, min: 1 };
+  const i0 = Math.max(0, Math.floor(a / clip.motionStep));
+  const i1 = Math.min(clip.view.length - 1, Math.max(i0, Math.ceil(b / clip.motionStep) - 1));
+  let s = 0;
+  let mn = 1;
+  for (let i = i0; i <= i1; i++) {
+    s += clip.view[i];
+    mn = Math.min(mn, clip.view[i]);
+  }
+  return { mean: s / (i1 - i0 + 1), min: mn };
 }
 
 /** Pontuação média de movimento entre dois instantes do vídeo. */
