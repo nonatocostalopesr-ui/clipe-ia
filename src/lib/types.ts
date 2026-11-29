@@ -47,6 +47,7 @@ export interface EditRecipe {
   replays: number; // quantos replays inserir
   longTakes: number; // quantos planos longos sem corte
   longTakeBeats: number; // duração de cada plano longo, em batidas
+  noCuts: boolean; // sem cortes: o vídeo corre direto e só corta para os replays
   avoidDash: boolean; // pular trechos com a câmera virada pro painel (sem ver a pista)
   replaySpeed: number; // velocidade do replay (0.25 a 1)
   slowmoChance: number; // 0..1 chance de um trecho ficar em câmera lenta

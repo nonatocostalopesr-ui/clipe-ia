@@ -106,8 +106,28 @@ export function buildTimeline(recipe: EditRecipe, audio: AudioAnalysis | null, c
     slots.push({ start: s, duration: cuts[i + 1] - s, energy: energy[bi] ?? 0.5, replay: false, long: longTimes.has(s) });
   }
 
+  // ---- modo sem cortes: o vídeo corre direto; só corta para os replays (no início de um compasso) ----
+  if (recipe.noCuts && clips.length) {
+    slots = [];
+    const R = Math.max(0, recipe.replays);
+    let prev = 0;
+    let lastP = 0;
+    for (let k = 1; k <= R; k++) {
+      const p = Math.round((k * beats.length) / (R + 1) / 4) * 4;
+      if (p < 4 || p <= lastP + 4 || p + 4 >= beats.length) continue;
+      const t0 = beats[p];
+      const t1 = Math.max(t0 + 1.6, beats[p + 4]);
+      if (t1 >= duration - 0.5 || t0 - prev < 1) continue;
+      slots.push({ start: prev, duration: t0 - prev, energy: 0.5, replay: false });
+      slots.push({ start: t0, duration: t1 - t0, energy: 1, replay: true });
+      prev = t1;
+      lastP = p + 4;
+    }
+    slots.push({ start: prev, duration: duration - prev, energy: 0.5, replay: false });
+  }
+
   // ---- posições dos replays (espalhados, preferindo trechos fortes) ----
-  if (recipe.replays > 0 && slots.length > 4 && clips.length) {
+  if (!recipe.noCuts && recipe.replays > 0 && slots.length > 4 && clips.length) {
     const n = Math.min(recipe.replays, Math.floor(slots.length / 4));
     const chosen: number[] = [];
     for (let k = 0; k < n; k++) {
@@ -156,9 +176,10 @@ export function buildTimeline(recipe: EditRecipe, audio: AudioAnalysis | null, c
       let a = -1;
       c.view.forEach((v, k) => {
         const good = v >= 0.5;
-        if (good && a < 0) a = k * c.motionStep;
+        // margem de meia amostra para não encostar no trecho de painel
+        if (good && a < 0) a = k === 0 ? 0 : (k + 0.5) * c.motionStep;
         if (!good && a >= 0) {
-          out.push({ clip: ci, a, b: k * c.motionStep });
+          out.push({ clip: ci, a, b: (k - 0.5) * c.motionStep });
           a = -1;
         }
       });
@@ -243,7 +264,48 @@ export function buildTimeline(recipe: EditRecipe, audio: AudioAnalysis | null, c
     return best;
   };
 
+  let playIdx = 0;
   slots.forEach((slot, i) => {
+    if (recipe.noCuts && !slot.replay && usable.length) {
+      // trecho corrido: segue o vídeo em velocidade normal a partir do ponto proporcional;
+      // só "pula" se cair num trecho de painel (aí emenda no próximo trecho com pista)
+      const rs = recipe.clipOrder === 'mix' && usable.length > 1 ? runsByClip[playIdx % usable.length] : allRuns;
+      playIdx++;
+      const loc = locate(rs, slot.start / Math.max(0.01, duration), 0.5);
+      let ri = Math.max(0, rs.findIndex((r) => r.clip === loc.clip && loc.start >= r.a - 0.01 && loc.start <= r.b));
+      let pos = loc.start;
+      let t = slot.start;
+      let remaining = slot.duration;
+      let first = true;
+      let guard = 0;
+      while (remaining > 0.04 && guard++ < 200) {
+        const r = rs[ri];
+        const avail = r.b - pos;
+        if (avail < 0.3) {
+          ri = (ri + 1) % rs.length;
+          pos = rs[ri].a;
+          continue;
+        }
+        const take = Math.min(remaining, avail);
+        segments.push({
+          id: `s${i}-${guard}-${recipe.seed}`,
+          clip: r.clip,
+          srcStart: pos,
+          speed: 1,
+          start: t,
+          duration: take,
+          effects: [],
+          transition: first && i > 0 ? (recipe.transitions.includes('flash') ? 'flash' : 'cut') : 'cut',
+          long: true,
+        });
+        used.push([r.clip, pos, pos + take]);
+        t += take;
+        remaining -= take;
+        pos += take;
+        first = false;
+      }
+      return;
+    }
     const nextIsReplay = slots[i + 1]?.replay;
     let speed = 1;
     const effects: EffectName[] = [];

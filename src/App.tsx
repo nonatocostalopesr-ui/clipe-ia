@@ -576,13 +576,16 @@ export default function App() {
                 </div>
               </Field>
               <label className="check">
+                <input type="checkbox" checked={!!recipe.noCuts} onChange={(e) => updateRecipe({ noCuts: e.target.checked })} /> Sem cortes: o vídeo corre direto e só corta nos replays
+              </label>
+              <label className="check">
                 <input type="checkbox" checked={recipe.avoidDash !== false} onChange={(e) => updateRecipe({ avoidDash: e.target.checked })} /> Pular trechos com a câmera virada pro painel
               </label>
               <Field label={`Replays: ${recipe.replays} a ${recipe.replaySpeed}x`}>
                 <div className="row">
                   <input type="range" min={0} max={8} value={recipe.replays} onChange={(e) => updateRecipe({ replays: +e.target.value })} />
                   <select value={recipe.replaySpeed} onChange={(e) => updateRecipe({ replaySpeed: +e.target.value })}>
-                    {[0.25, 0.35, 0.5, 0.75].map((v) => (
+                    {[0.25, 0.35, 0.4, 0.5, 0.75].map((v) => (
                       <option key={v} value={v}>
                         {v}x
                       </option>

@@ -69,6 +69,7 @@ const RecipeSchema = z.object({
   dropCutEveryBeats: z.number().describe('corte a cada N batidas no refrão/drop (0.5 a 8)'),
   replays: z.number().int(),
   longTakes: z.number().int().describe('planos longos sem corte mostrando a ação/pilotagem na íntegra; padrão 3 (mais em músicas longas)'),
+  noCuts: z.boolean().describe('true = sem cortes: o vídeo corre direto e só corta nos replays (padrão true)'),
   avoidDash: z.boolean().describe('pular trechos com a câmera virada pro painel; padrão true'),
   longTakeBeats: z.number().int().describe('duração de cada plano longo em batidas; padrão 16'),
   replaySpeed: z.number().describe('0.2 a 1'),
