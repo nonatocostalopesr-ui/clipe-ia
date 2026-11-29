@@ -595,7 +595,7 @@ export default function App() {
                 </div>
               </Field>
               <label className="check">
-                <input type="checkbox" checked={!!recipe.noCuts} onChange={(e) => updateRecipe({ noCuts: e.target.checked })} /> Sem cortes: o vídeo inteiro roda na íntegra (menos o que você cortou) e só corta nos replays
+                <input type="checkbox" checked={!!recipe.noCuts} onChange={(e) => updateRecipe({ noCuts: e.target.checked })} /> Sem cortes: o vídeo inteiro roda na íntegra primeiro; os replays entram depois, até a música acabar
               </label>
               <label className="check">
                 <input type="checkbox" checked={recipe.avoidDash !== false} onChange={(e) => updateRecipe({ avoidDash: e.target.checked })} /> Pular sozinho os trechos de painel (só no modo com cortes; no modo sem cortes use ✂ Cortar)
@@ -878,7 +878,8 @@ export default function App() {
                 if (recipe?.noCuts) {
                   const kept = clips.reduce((t, c, i) => t + keptRuns(c, i, false).reduce((s, r) => s + r.b - r.a, 0), 0);
                   const loops = timeline.musicLoop ? ' • a música recomeça para acompanhar o vídeo' : '';
-                  return ` • ✅ todo o vídeo (${fmt(kept)}) roda na íntegra pelo menos uma vez${loops}`;
+                  const nr = timeline.segments.filter((x) => x.replay).length;
+                  return ` • ✅ vídeo inteiro (${fmt(kept)}) sem cortes${nr ? `, depois ${nr} replays até a música acabar` : ''}${loops}`;
                 }
                 const good = clips.reduce((t, c) => t + c.duration * (c.view?.length ? c.view.filter((v) => v >= 0.5).length / c.view.length : 1), 0);
                 return good < timeline.duration * 0.95 ? ` • ⚠ só ${fmt(good)} de vídeo aproveitável para ${fmt(timeline.duration)} de clipe: algumas cenas vão repetir` : ` • usa ${fmt(Math.min(good, timeline.duration))} de ${fmt(good)} de vídeo aproveitável, em ordem`;
